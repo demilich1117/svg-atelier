@@ -20,4 +20,18 @@ test('asset store saves, lists, reloads and snapshots versions', async (t) => {
   const versions = await fs.readdir(path.join(root, first.id, 'versions'));
   assert.equal(versions.length, 1);
   assert.deepEqual(second.tags, ['角色']);
+
+  const deleted = await store.trash(first.id);
+  assert.ok(deleted.deletedAt);
+  assert.equal((await store.list()).length, 0);
+  assert.equal((await store.listTrash()).length, 1);
+
+  const restored = await store.restore(first.id);
+  assert.equal(restored.deletedAt, undefined);
+  assert.equal((await store.list()).length, 1);
+  assert.equal((await store.listTrash()).length, 0);
+
+  await store.trash(first.id);
+  await store.deleteForever(first.id);
+  assert.equal((await store.listTrash()).length, 0);
 });

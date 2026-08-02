@@ -58,7 +58,7 @@ export async function createStudioServer(options = {}) {
       const url = new URL(req.url, `http://${host}`);
       if (url.pathname === '/api/status' && req.method === 'GET') return json(res, 200, { ok: true, dataDir, version: '0.3.0' });
       if (url.pathname === '/api/providers' && req.method === 'GET') return json(res, 200, listProviders());
-      if (url.pathname === '/api/assets' && req.method === 'GET') return json(res, 200, await store.list());
+      if (url.pathname === '/api/assets' && req.method === 'GET') return json(res, 200, url.searchParams.get('view') === 'trash' ? await store.listTrash() : await store.list());
       if (url.pathname === '/api/assets' && req.method === 'POST') return json(res, 201, await store.save(await readJson(req)));
       if (url.pathname === '/api/validate' && req.method === 'POST') return json(res, 200, validateSvg((await readJson(req)).svg));
       if (url.pathname === '/api/models' && req.method === 'POST') return json(res, 200, { models: await discoverModels(await readJson(req)) });
@@ -66,8 +66,13 @@ export async function createStudioServer(options = {}) {
         const generated = await generateWithProvider(await readJson(req));
         return json(res, 200, generated);
       }
+      const restoreMatch = url.pathname.match(/^\/api\/assets\/([a-f0-9-]+)\/restore$/i);
+      if (restoreMatch && req.method === 'POST') return json(res, 200, await store.restore(restoreMatch[1]));
+      const trashMatch = url.pathname.match(/^\/api\/trash\/([a-f0-9-]+)$/i);
+      if (trashMatch && req.method === 'DELETE') return json(res, 200, await store.deleteForever(trashMatch[1]));
       const assetMatch = url.pathname.match(/^\/api\/assets\/([a-f0-9-]+)$/i);
       if (assetMatch && req.method === 'GET') return json(res, 200, await store.get(assetMatch[1]));
+      if (assetMatch && req.method === 'DELETE') return json(res, 200, await store.trash(assetMatch[1]));
       if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
         const target = staticPath(url.pathname);
         if (!target) return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
