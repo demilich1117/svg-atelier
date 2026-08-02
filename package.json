@@ -1,0 +1,35 @@
+{
+  "name": "svg-atelier",
+  "version": "0.1.0",
+  "description": "A local-first AI-assisted SVG decoration studio",
+  "type": "module",
+  "bin": {
+    "svg-atelier": "./src/cli.mjs"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs studio",
+    "test": "node --test",
+    "check": "node --check src/cli.mjs && node --check src/server.mjs && node --check public/app.js",
+    "pack:check": "npm pack --dry-run"
+  },
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "files": [
+    "src/",
+    "public/",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/demilich1117/svg-atelier.git"
+  },
+  "homepage": "https://github.com/demilich1117/svg-atelier#readme",
+  "bugs": "https://github.com/demilich1117/svg-atelier/issues",
+  "keywords": ["svg", "illustration", "chibi", "decoration", "ai"],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

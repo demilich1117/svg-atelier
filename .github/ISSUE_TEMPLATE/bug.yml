@@ -1,0 +1,18 @@
+name: Bug report
+description: 报告可复现的问题
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: 现象与复现步骤
+      placeholder: 请描述操作、预期与实际结果。
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: SVG Atelier / Node.js 版本
+  - type: dropdown
+    attributes:
+      label: 操作系统
+      options: [Windows, macOS, Linux]

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>SVG Atelier · SVG 工坊</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="SVG Atelier 首页">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span><b>SVG Atelier</b><small>SVG 工坊</small></span>
+      </a>
+      <div class="document-title">
+        <span class="save-state" id="save-state">新草稿</span>
+        <input id="asset-name" value="草莓云朵" aria-label="素材名称" maxlength="80">
+      </div>
+      <div class="top-actions">
+        <button class="button ghost" id="import-button">导入</button>
+        <button class="button ghost" id="export-button">导出</button>
+        <button class="button primary" id="save-button">保存素材</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="library-panel panel">
+        <div class="panel-heading">
+          <div><span class="kicker">LIBRARY</span><h2>素材抽屉</h2></div>
+          <button class="icon-button" id="new-button" aria-label="新建素材" title="新建素材">＋</button>
+        </div>
+        <label class="search-field"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索名字或标签"></label>
+        <div class="library-filter"><button class="chip active">全部</button><button class="chip">最近</button><button class="chip">收藏</button></div>
+        <div class="asset-list" id="asset-list" aria-live="polite"></div>
+        <div class="library-footer"><span class="status-dot"></span><span id="library-status">本地素材库</span></div>
+      </aside>
+
+      <section class="stage" aria-label="SVG 画布">
+        <div class="stage-toolbar">
+          <div class="segmented" aria-label="预览背景">
+            <button class="active" data-background="checker">透明</button>
+            <button data-background="light">浅色</button>
+            <button data-background="dark">深色</button>
+          </div>
+          <div class="zoom-controls"><button id="zoom-out" aria-label="缩小">−</button><output id="zoom-output">100%</output><button id="zoom-in" aria-label="放大">＋</button></div>
+        </div>
+        <div class="stage-center">
+          <div class="reference-drop" id="reference-drop">
+            <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+            <button id="reference-button"><span>＋</span> 添加参考图</button>
+            <img id="reference-image" alt="参考图" hidden>
+          </div>
+          <div class="artboard checker" id="artboard">
+            <div class="artboard-label"><span>LIVE SVG</span><span id="artboard-size">0 0 320 320</span></div>
+            <div class="preview-wrap" id="preview-wrap">
+              <iframe id="svg-preview" title="SVG 安全预览" sandbox=""></iframe>
+            </div>
+          </div>
+        </div>
+        <div class="filmstrip">
+          <div class="filmstrip-label"><span class="kicker">VERSIONS</span><b>版本胶片</b></div>
+          <button class="version-card active"><span class="version-thumb mini-strawberry"></span><b>当前草稿</b><small>正在编辑</small></button>
+          <button class="version-add" id="snapshot-button"><span>＋</span> 保存快照</button>
+        </div>
+      </section>
+
+      <aside class="inspector panel">
+        <div class="panel-heading">
+          <div><span class="kicker">INSPECTOR</span><h2>细节微调</h2></div>
+          <button class="icon-button" id="source-toggle" aria-label="编辑 SVG 源码" title="源码">&lt;/&gt;</button>
+        </div>
+
+        <section class="inspector-section ai-card">
+          <div class="section-title"><span>✦</span><h3>AI 雕刻台</h3></div>
+          <label>模型提供方<select id="provider-select"></select></label>
+          <div class="provider-fields">
+            <input id="model-input" placeholder="模型名称">
+            <input id="base-url-input" placeholder="API Base URL">
+          </div>
+          <textarea id="prompt-input" rows="3" placeholder="例如：保留发型，把人物变成圆润的Q版贴纸……"></textarea>
+          <button class="button ai-button" id="generate-button"><span>✦</span> 根据参考图生成</button>
+          <p class="field-help" id="provider-help">密钥从本机环境变量读取</p>
+        </section>
+
+        <section class="inspector-section">
+          <div class="section-title"><span class="swatch-icon"></span><h3>色彩</h3><button class="text-button" id="refresh-palette">重新读取</button></div>
+          <div class="palette" id="palette"></div>
+        </section>
+
+        <section class="inspector-section">
+          <div class="section-title"><span>⌁</span><h3>变换</h3></div>
+          <label class="range-field"><span>缩放</span><input id="scale" type="range" min="0.25" max="2" step="0.05" value="1"><output id="scale-value">100%</output></label>
+          <label class="range-field"><span>旋转</span><input id="rotation" type="range" min="-180" max="180" step="1" value="0"><output id="rotation-value">0°</output></label>
+          <label class="range-field"><span>透明度</span><input id="opacity" type="range" min="0.1" max="1" step="0.05" value="1"><output id="opacity-value">100%</output></label>
+        </section>
+
+        <section class="inspector-section">
+          <label>标签<input id="tags-input" placeholder="角色, 贴纸, 粉色"></label>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <dialog id="source-dialog">
+    <form method="dialog" class="dialog-shell">
+      <header><div><span class="kicker">ADVANCED</span><h2>SVG 源码</h2></div><button class="icon-button" value="cancel" aria-label="关闭">×</button></header>
+      <textarea id="source-editor" spellcheck="false" aria-label="SVG 源码"></textarea>
+      <footer><span id="source-status">编辑后先安全校验再应用</span><div><button class="button ghost" value="cancel">取消</button><button class="button primary" id="apply-source" value="none">校验并应用</button></div></footer>
+    </form>
+  </dialog>
+
+  <input id="file-input" type="file" accept=".svg,.json,application/json,image/svg+xml" hidden>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

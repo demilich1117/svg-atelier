@@ -1,0 +1,13 @@
+node_modules/
+.npm-cache/
+dist/
+release/
+coverage/
+.env
+*.local
+.svg-atelier-data/
+playwright-report/
+test-results/
+.playwright-cli/
+output/
+.gh-auth.*
