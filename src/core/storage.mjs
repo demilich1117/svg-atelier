@@ -34,34 +34,77 @@ export function createAssetDocument(input) {
 export class AssetStore {
   constructor(root) {
     this.root = path.resolve(root);
+    this.trashRoot = path.join(this.root, '.trash');
   }
 
   async init() {
     await fs.mkdir(this.root, { recursive: true });
+    await fs.mkdir(this.trashRoot, { recursive: true });
   }
 
-  assetDirectory(id) {
+  directoryIn(root, id) {
     if (!/^[a-f0-9-]{20,}$/i.test(id)) throw new Error('无效素材 ID');
-    const directory = path.resolve(this.root, id);
-    if (!directory.startsWith(`${this.root}${path.sep}`)) throw new Error('素材路径越界');
+    const directory = path.resolve(root, id);
+    if (!directory.startsWith(`${root}${path.sep}`)) throw new Error('素材路径越界');
     return directory;
   }
 
-  async list() {
+  assetDirectory(id) {
+    return this.directoryIn(this.root, id);
+  }
+
+  trashedAssetDirectory(id) {
+    return this.directoryIn(this.trashRoot, id);
+  }
+
+  async listDirectory(root) {
     await this.init();
-    const entries = await fs.readdir(this.root, { withFileTypes: true });
+    const entries = await fs.readdir(root, { withFileTypes: true });
     const assets = [];
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       try {
-        assets.push(JSON.parse(await fs.readFile(path.join(this.root, entry.name, 'asset.json'), 'utf8')));
+        assets.push(JSON.parse(await fs.readFile(path.join(root, entry.name, 'asset.json'), 'utf8')));
       } catch {}
     }
-    return assets.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    return assets.sort((a, b) => String(b.deletedAt ?? b.updatedAt).localeCompare(String(a.deletedAt ?? a.updatedAt)));
+  }
+
+  async list() {
+    return (await this.listDirectory(this.root)).filter((asset) => !asset.deletedAt);
+  }
+
+  async listTrash() {
+    return this.listDirectory(this.trashRoot);
   }
 
   async get(id) {
     return JSON.parse(await fs.readFile(path.join(this.assetDirectory(id), 'asset.json'), 'utf8'));
+  }
+
+  async trash(id) {
+    const asset = await this.get(id);
+    asset.deletedAt = new Date().toISOString();
+    await fs.writeFile(path.join(this.assetDirectory(id), 'asset.json'), `${JSON.stringify(asset, null, 2)}\n`, 'utf8');
+    await fs.rename(this.assetDirectory(id), this.trashedAssetDirectory(id));
+    return asset;
+  }
+
+  async restore(id) {
+    const source = this.trashedAssetDirectory(id);
+    const asset = JSON.parse(await fs.readFile(path.join(source, 'asset.json'), 'utf8'));
+    delete asset.deletedAt;
+    asset.updatedAt = new Date().toISOString();
+    await fs.writeFile(path.join(source, 'asset.json'), `${JSON.stringify(asset, null, 2)}\n`, 'utf8');
+    await fs.rename(source, this.assetDirectory(id));
+    return asset;
+  }
+
+  async deleteForever(id) {
+    const directory = this.trashedAssetDirectory(id);
+    const asset = JSON.parse(await fs.readFile(path.join(directory, 'asset.json'), 'utf8'));
+    await fs.rm(directory, { recursive: true });
+    return asset;
   }
 
   async save(input) {

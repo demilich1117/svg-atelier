@@ -12,9 +12,11 @@ function readSessionApiKeys() {
   catch { return {}; }
 }
 
-const state = { assets: [], current: { id: null, name: '草莓云朵', tags: ['贴纸', '示例'], svg: SAMPLE_SVG, transforms: { scale: 1, rotation: 0, opacity: 1 } }, providers: [], apiKeys: readSessionApiKeys(), modelLists: {}, reference: '', zoom: 1, dirty: false };
+const state = { assets: [], trash: [], libraryView: 'active', current: { id: null, name: '草莓云朵', tags: ['贴纸', '示例'], svg: SAMPLE_SVG, transforms: { scale: 1, rotation: 0, opacity: 1 } }, providers: [], apiKeys: readSessionApiKeys(), modelLists: {}, reference: '', zoom: 1, dirty: false };
+const editorHistory = { undo: [], limit: 50 };
 let toastTimer;
 let validationTimer;
+let paletteHighlight = null;
 
 function toast(message, level = 'info') {
   clearTimeout(toastTimer);
@@ -31,12 +33,28 @@ async function api(path, options = {}) {
   return data;
 }
 
-function previewDocument(svg) {
-  return `<!doctype html><meta charset="utf-8"><style>html,body{width:100%;height:100%;margin:0;background:transparent;overflow:hidden}body{display:grid;place-items:center}svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%}</style>${svg}`;
+function highlightedSvg(svg, color) {
+  if (!color) return svg;
+  const documentNode = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  if (documentNode.querySelector('parsererror')) return svg;
+  documentNode.querySelectorAll('[fill],[stroke]').forEach((element) => {
+    const matches = ['fill', 'stroke'].some((attribute) => element.getAttribute(attribute)?.toLowerCase() === color.toLowerCase());
+    if (matches) element.setAttribute('data-palette-highlight', 'true');
+  });
+  return new XMLSerializer().serializeToString(documentNode.documentElement);
 }
 
-function renderPreview() {
-  $('#svg-preview').srcdoc = previewDocument(state.current.svg);
+function previewDocument(svg, color = null) {
+  return `<!doctype html><meta charset="utf-8"><style>html,body{width:100%;height:100%;margin:0;background:transparent;overflow:hidden}body{display:grid;place-items:center}svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%}[data-palette-highlight]{stroke:#fff!important;stroke-width:7px!important;stroke-linejoin:round!important;paint-order:stroke fill;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 6px #e96f78);animation:palette-locate .7s cubic-bezier(.23,1,.32,1) infinite alternate}@keyframes palette-locate{to{opacity:.72;filter:drop-shadow(0 0 3px #fff) drop-shadow(0 0 10px #e96f78)}}@media(prefers-reduced-motion:reduce){[data-palette-highlight]{animation:none}}</style>${highlightedSvg(svg, color)}`;
+}
+
+function renderSvgPreview() {
+  $('#svg-preview').srcdoc = previewDocument(state.current.svg, paletteHighlight);
+}
+
+function renderPreview({ refreshPalette = true } = {}) {
+  if (refreshPalette) paletteHighlight = null;
+  renderSvgPreview();
   const { scale = 1, rotation = 0, opacity = 1 } = state.current.transforms ?? {};
   $('#preview-wrap').style.transform = `scale(${scale * state.zoom}) rotate(${rotation}deg)`;
   $('#preview-wrap').style.opacity = opacity;
@@ -48,56 +66,186 @@ function renderPreview() {
   $('#rotation-value').textContent = `${rotation}°`;
   $('#opacity-value').textContent = `${Math.round(opacity * 100)}%`;
   $('#artboard-size').textContent = state.current.svg.match(/viewBox=["']([^"']+)/i)?.[1] ?? '无 viewBox';
-  renderPalette();
+  if (refreshPalette) renderPalette();
 }
 
 function readPalette() {
-  return [...new Set([...state.current.svg.matchAll(/(?:fill|stroke)=["'](#[0-9a-f]{3,8})["']/gi)].map((match) => match[1].toLowerCase()))].slice(0, 18);
+  const colors = new Map();
+  for (const match of state.current.svg.matchAll(/(?:fill|stroke)=["'](#[0-9a-f]{3,8})["']/gi)) {
+    const color = match[1].toLowerCase();
+    colors.set(color, (colors.get(color) ?? 0) + 1);
+  }
+  return [...colors].slice(0, 18).map(([color, count]) => ({ color, count }));
+}
+
+function replaceSvgColor(svg, from, to) {
+  return svg.replace(/((?:fill|stroke)=["'])(#[0-9a-f]{3,8})(["'])/gi, (match, prefix, color, suffix) => (
+    color.toLowerCase() === from.toLowerCase() ? `${prefix}${to}${suffix}` : match
+  ));
 }
 
 function renderPalette() {
   const palette = $('#palette');
   palette.replaceChildren();
-  readPalette().forEach((color) => {
+  const help = $('#palette-help');
+  const colors = readPalette();
+  if (!colors.length) help.textContent = '当前 SVG 没有可直接编辑的 fill 或 stroke 颜色';
+  else help.textContent = '悬停色块查看对应部位 · 点击修改颜色';
+  colors.forEach(({ color, count }) => {
     const label = document.createElement('label');
     label.className = 'color-dot';
     label.style.background = color;
-    label.title = color;
+    label.title = `${color} · ${count} 处 · 悬停定位`;
     const input = document.createElement('input');
     input.type = 'color';
     input.value = color.length === 4 ? `#${[...color.slice(1)].map((c) => c + c).join('')}` : color.slice(0, 7);
+    input.setAttribute('aria-label', `修改颜色 ${color}，用于 ${count} 处`);
+    let appliedColor = color;
+    let editStart = null;
+    const locate = () => {
+      label.classList.add('locating');
+      paletteHighlight = appliedColor;
+      help.textContent = `${appliedColor} · SVG 中 ${count} 处`;
+      renderSvgPreview();
+    };
+    const clearLocate = () => {
+      label.classList.remove('locating');
+      if (paletteHighlight === appliedColor) paletteHighlight = null;
+      help.textContent = '悬停色块查看对应部位 · 点击修改颜色';
+      renderSvgPreview();
+    };
+    label.addEventListener('pointerenter', locate);
+    label.addEventListener('pointerleave', () => { if (document.activeElement !== input) clearLocate(); });
+    input.addEventListener('focus', locate);
+    input.addEventListener('blur', clearLocate);
     input.addEventListener('input', () => {
-      state.current.svg = state.current.svg.replaceAll(color, input.value);
-      label.style.background = input.value;
-      markDirty(); renderPreview();
+      editStart ??= snapshotCurrent();
+      const nextColor = input.value.toLowerCase();
+      state.current.svg = replaceSvgColor(state.current.svg, appliedColor, nextColor);
+      appliedColor = nextColor;
+      paletteHighlight = nextColor;
+      label.style.background = nextColor;
+      label.title = `${nextColor} · ${count} 处 · 正在修改`;
+      help.textContent = `${nextColor} · 正在实时预览`;
+      markDirty(); renderSvgPreview();
+    });
+    input.addEventListener('change', () => {
+      commitEditorHistory(editStart, `修改颜色 ${color} → ${appliedColor}`);
+      editStart = null;
+      paletteHighlight = null;
+      renderPreview();
     });
     label.append(input); palette.append(label);
   });
 }
 
+function snapshotCurrent() {
+  return structuredClone(state.current);
+}
+
+function updateHistoryControls() {
+  const button = $('#undo-button');
+  const entry = editorHistory.undo.at(-1);
+  button.disabled = !entry;
+  button.title = entry ? `撤销：${entry.label}` : '没有可撤销的修改';
+}
+
+function resetEditorHistory() {
+  editorHistory.undo = [];
+  updateHistoryControls();
+}
+
+function commitEditorHistory(before, label) {
+  if (!before || JSON.stringify(before) === JSON.stringify(state.current)) return;
+  editorHistory.undo.push({ snapshot: before, label });
+  if (editorHistory.undo.length > editorHistory.limit) editorHistory.undo.shift();
+  updateHistoryControls();
+}
+
+function undoEditorChange() {
+  const entry = editorHistory.undo.pop();
+  if (!entry) return;
+  state.current = structuredClone(entry.snapshot);
+  paletteHighlight = null;
+  markDirty(); syncFields(); updateHistoryControls();
+  toast(`已撤销：${entry.label}`);
+}
+function updateLibraryStatus() {
+  $('#trash-count').textContent = state.trash.length;
+  $('#library-status').textContent = `${state.assets.length} 个素材 · 回收站 ${state.trash.length} 个`;
+}
+
 function renderLibrary() {
   const query = $('#search').value.trim().toLowerCase();
-  const items = state.assets.filter((asset) => `${asset.name} ${(asset.tags ?? []).join(' ')}`.toLowerCase().includes(query));
+  const inTrash = state.libraryView === 'trash';
+  const collection = inTrash ? state.trash : state.assets;
+  const items = collection.filter((asset) => `${asset.name} ${(asset.tags ?? []).join(' ')}`.toLowerCase().includes(query));
   const list = $('#asset-list');
   list.replaceChildren();
   if (!items.length) {
     const empty = document.createElement('div'); empty.className = 'empty-library';
-    empty.textContent = state.assets.length ? '没有匹配的素材' : '素材抽屉还是空的\n保存当前草稿作为第一张贴纸吧';
+    empty.textContent = query ? '没有匹配的素材' : inTrash ? '回收站是空的' : '素材抽屉还是空的\n保存当前草稿作为第一张贴纸吧';
     list.append(empty); return;
   }
   items.forEach((asset) => {
-    const button = document.createElement('button');
-    button.className = `asset-card${asset.id === state.current.id ? ' active' : ''}`;
+    const row = document.createElement('article'); row.className = 'asset-row';
+    const card = document.createElement(inTrash ? 'div' : 'button');
+    card.className = `asset-card${!inTrash && asset.id === state.current.id ? ' active' : ''}`;
     const thumb = document.createElement('span'); thumb.className = 'asset-thumb'; thumb.innerHTML = asset.svg;
     const meta = document.createElement('span'); meta.className = 'asset-meta';
     const name = document.createElement('b'); name.textContent = asset.name;
-    const tags = document.createElement('small'); tags.textContent = (asset.tags ?? []).join(' · ') || '未分类';
-    meta.append(name, tags); button.append(thumb, meta);
-    button.addEventListener('click', () => loadAsset(asset));
-    list.append(button);
+    const tags = document.createElement('small');
+    tags.textContent = inTrash ? `已删除 · ${new Date(asset.deletedAt).toLocaleDateString('zh-CN')}` : (asset.tags ?? []).join(' · ') || '未分类';
+    meta.append(name, tags); card.append(thumb, meta);
+    if (!inTrash) card.addEventListener('click', () => loadAsset(asset));
+
+    const actions = document.createElement('span'); actions.className = 'asset-actions';
+    if (inTrash) {
+      const restore = document.createElement('button'); restore.className = 'asset-action'; restore.textContent = '↩';
+      restore.title = `恢复 ${asset.name}`; restore.setAttribute('aria-label', `恢复素材 ${asset.name}`);
+      restore.addEventListener('click', () => restoreAsset(asset));
+      const remove = document.createElement('button'); remove.className = 'asset-action danger'; remove.textContent = '×';
+      remove.title = `永久删除 ${asset.name}`; remove.setAttribute('aria-label', `永久删除素材 ${asset.name}`);
+      remove.addEventListener('click', () => deleteAssetForever(asset));
+      actions.append(restore, remove);
+    } else {
+      const remove = document.createElement('button'); remove.className = 'asset-action danger'; remove.textContent = '删';
+      remove.title = `移到回收站：${asset.name}`; remove.setAttribute('aria-label', `将素材 ${asset.name} 移到回收站`);
+      remove.addEventListener('click', () => deleteAsset(asset));
+      actions.append(remove);
+    }
+    row.append(card, actions); list.append(row);
   });
 }
 
+async function deleteAsset(asset) {
+  if (asset.id === state.current.id && state.dirty && !confirm('当前素材还有未保存的修改。仍要移到回收站吗？')) return;
+  try {
+    const deleted = await api(`/api/assets/${asset.id}`, { method: 'DELETE' });
+    state.assets = state.assets.filter((item) => item.id !== asset.id);
+    state.trash = [deleted, ...state.trash.filter((item) => item.id !== asset.id)];
+    if (asset.id === state.current.id) newAsset();
+    renderLibrary(); updateLibraryStatus(); toast('素材已移到回收站');
+  } catch (error) { toast(error.message, 'error'); }
+}
+
+async function restoreAsset(asset) {
+  try {
+    const restored = await api(`/api/assets/${asset.id}/restore`, { method: 'POST' });
+    state.trash = state.trash.filter((item) => item.id !== asset.id);
+    state.assets = [restored, ...state.assets.filter((item) => item.id !== asset.id)];
+    renderLibrary(); updateLibraryStatus(); toast('素材已恢复到素材抽屉');
+  } catch (error) { toast(error.message, 'error'); }
+}
+
+async function deleteAssetForever(asset) {
+  if (!confirm(`永久删除“${asset.name}”？此操作无法撤销。`)) return;
+  try {
+    await api(`/api/trash/${asset.id}`, { method: 'DELETE' });
+    state.trash = state.trash.filter((item) => item.id !== asset.id);
+    renderLibrary(); updateLibraryStatus(); toast('素材已永久删除');
+  } catch (error) { toast(error.message, 'error'); }
+}
 function markDirty() {
   state.dirty = true;
   $('#save-state').textContent = '尚未保存';
@@ -112,20 +260,22 @@ function syncFields() {
 
 function loadAsset(asset) {
   state.current = structuredClone(asset); state.dirty = false;
+  resetEditorHistory();
   $('#save-state').textContent = '已保存';
   syncFields();
 }
 
 function newAsset() {
   state.current = { id: null, name: '未命名素材', tags: [], svg: SAMPLE_SVG, transforms: { scale: 1, rotation: 0, opacity: 1 } };
+  resetEditorHistory();
   state.reference = ''; $('#reference-image').hidden = true; $('#reference-button').hidden = false;
   markDirty(); syncFields(); $('#asset-name').select();
 }
 
 async function loadInitial() {
-  const [assets, providers, status] = await Promise.all([api('/api/assets'), api('/api/providers'), api('/api/status')]);
-  state.assets = assets; state.providers = providers;
-  $('#library-status').textContent = `${assets.length} 个素材 · 本地`;
+  const [assets, trash, providers, status] = await Promise.all([api('/api/assets'), api('/api/assets?view=trash'), api('/api/providers'), api('/api/status')]);
+  state.assets = assets; state.trash = trash; state.providers = providers;
+  updateLibraryStatus();
   const select = $('#provider-select');
   providers.forEach((provider) => {
     const option = document.createElement('option'); option.value = provider.id;
@@ -134,6 +284,7 @@ async function loadInitial() {
   });
   select.value = providers.find((provider) => provider.configured)?.id ?? 'openai';
   updateProviderFields(); renderLibrary(); renderPreview();
+  resetEditorHistory();
   console.info('SVG Atelier', status);
 }
 
@@ -209,14 +360,16 @@ async function saveCurrent() {
     const payload = { ...state.current, name: $('#asset-name').value, tags: $('#tags-input').value.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean) };
     const saved = await api('/api/assets', { method: 'POST', body: JSON.stringify(payload) });
     state.current = saved; state.dirty = false;
+    resetEditorHistory();
     state.assets = [saved, ...state.assets.filter((asset) => asset.id !== saved.id)];
-    $('#save-state').textContent = '已保存'; $('#library-status').textContent = `${state.assets.length} 个素材 · 本地`;
-    syncFields(); toast('素材与版本已保存');
+    $('#save-state').textContent = '已保存'; updateLibraryStatus();
+    syncFields(); toast('素材已保存');
   } catch (error) { toast(error.message, 'error'); }
 }
 
 async function generate() {
   if (!state.reference && !state.current.svg) return toast('请先添加参考图或当前 SVG', 'error');
+  const before = snapshotCurrent();
   const button = $('#generate-button'); button.disabled = true; button.textContent = '正在雕刻 SVG…';
   try {
     const generated = await api('/api/generate', { method: 'POST', body: JSON.stringify({
@@ -229,6 +382,7 @@ async function generate() {
       currentSvg: state.reference ? undefined : state.current.svg,
     }) });
     state.current = { id: null, name: generated.name, tags: generated.tags, svg: generated.svg, transforms: { scale: 1, rotation: 0, opacity: 1 }, provider: generated.provider };
+    commitEditorHistory(before, 'AI 生成');
     markDirty(); syncFields(); toast('AI 草稿已生成，请微调后保存');
   } catch (error) { toast(error.message, 'error'); }
   finally { button.disabled = false; button.innerHTML = '<span>✦</span> 根据参考图生成'; }
@@ -286,6 +440,7 @@ function fitScene() {
   surface.style.width = `${scene.width}px`;
   surface.style.height = `${height}px`;
   surface.style.transform = `scale(${scene.scale})`;
+  $('#scene-overlay').style.setProperty('--scene-ui-scale', String(1 / Math.max(scene.scale, .001)));
   $('#scene-viewport-label').textContent = `${scene.width} × ${height}`;
   $('#scene-scale-label').textContent = `画布 ${Math.round(scene.scale * 100)}%`;
 }
@@ -305,21 +460,41 @@ function beginScenePointer(event, element, placement, mode) {
   event.preventDefault(); event.stopPropagation();
   selectScenePlacement(placement.id);
   const value = scenePlacementState(placement);
+  const pointerScale = Math.max(scene.scale, .001);
   const start = { x: event.clientX, y: event.clientY, px: value.x, py: value.y, width: value.width };
+  let animationFrame = 0;
+  let latestMove = event;
+  element.classList.add('is-manipulating');
   try { element.setPointerCapture(event.pointerId); } catch {}
-  const move = (moveEvent) => {
-    const dx = (moveEvent.clientX - start.x) / scene.scale;
-    const dy = (moveEvent.clientY - start.y) / scene.scale;
+  const applyMove = (moveEvent) => {
+    const dx = (moveEvent.clientX - start.x) / pointerScale;
+    const dy = (moveEvent.clientY - start.y) / pointerScale;
     if (mode === 'resize') {
       const maxWidth = Math.max(24, Math.min(scene.width - value.x, scene.heights[scene.width] - value.y));
-      value.width = Math.min(maxWidth, Math.max(24, Math.round(start.width + Math.max(dx, dy))));
+      const resizeDelta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      value.width = Math.min(maxWidth, Math.max(24, Math.round(start.width + resizeDelta)));
     } else {
       value.x = Math.min(scene.width - value.width, Math.max(0, Math.round(start.px + dx)));
       value.y = Math.min(scene.heights[scene.width] - value.width, Math.max(0, Math.round(start.py + dy)));
     }
     updateSceneElement(element, placement); syncSceneControls();
   };
+  const move = (moveEvent) => {
+    latestMove = moveEvent;
+    if (animationFrame) return;
+    animationFrame = requestAnimationFrame(() => {
+      animationFrame = 0;
+      applyMove(latestMove);
+    });
+  };
   const end = () => {
+    if (animationFrame) {
+      cancelAnimationFrame(animationFrame);
+      animationFrame = 0;
+      applyMove(latestMove);
+    }
+    element.classList.remove('is-manipulating');
+    try { element.releasePointerCapture(event.pointerId); } catch {}
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', end);
     window.removeEventListener('pointercancel', end);
@@ -385,7 +560,11 @@ function syncSceneControls() {
 }
 
 function selectScenePlacement(id) {
-  scene.selectedId = id; renderScenePlacements(); syncSceneControls();
+  scene.selectedId = id;
+  document.querySelectorAll('.scene-item').forEach((element) => {
+    element.classList.toggle('selected', element.dataset.placementId === id);
+  });
+  renderSceneLayers(); syncSceneControls();
 }
 
 function addCurrentToScene() {
@@ -463,12 +642,25 @@ function updateSceneNumber(field, key) {
   renderScenePlacements(); syncSceneControls();
 }
 
-$('#asset-name').addEventListener('input', (event) => { state.current.name = event.target.value; markDirty(); });
-$('#tags-input').addEventListener('input', () => markDirty());
+for (const [id, label, apply] of [
+  ['asset-name', '修改素材名称', (value) => { state.current.name = value; }],
+  ['tags-input', '修改标签', (value) => { state.current.tags = value.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean); }],
+]) {
+  const field = $(`#${id}`); let editStart = null;
+  field.addEventListener('focus', () => { editStart ??= snapshotCurrent(); });
+  field.addEventListener('input', () => { editStart ??= snapshotCurrent(); apply(field.value); markDirty(); });
+  const finish = () => { commitEditorHistory(editStart, label); editStart = null; };
+  field.addEventListener('change', finish); field.addEventListener('blur', finish);
+}
 $('#search').addEventListener('input', renderLibrary);
+document.querySelectorAll('[data-library-view]').forEach((button) => button.addEventListener('click', () => {
+  state.libraryView = button.dataset.libraryView;
+  document.querySelectorAll('[data-library-view]').forEach((item) => item.classList.toggle('active', item === button));
+  $('#search').placeholder = state.libraryView === 'trash' ? '搜索回收站' : '搜索名字或标签';
+  renderLibrary();
+}));
 $('#new-button').addEventListener('click', newAsset);
 $('#save-button').addEventListener('click', saveCurrent);
-$('#snapshot-button').addEventListener('click', saveCurrent);
 $('#ai-form').addEventListener('submit', (event) => { event.preventDefault(); generate(); });
 $('#provider-select').addEventListener('change', () => {
   updateProviderFields();
@@ -501,30 +693,44 @@ $('#image-input').addEventListener('change', async (event) => {
 });
 
 for (const id of ['scale', 'rotation', 'opacity']) {
-  $(`#${id}`).addEventListener('input', (event) => { state.current.transforms[id] = Number(event.target.value); markDirty(); renderPreview(); });
+  const field = $(`#${id}`); let editStart = null;
+  const begin = () => { editStart ??= snapshotCurrent(); };
+  field.addEventListener('pointerdown', begin); field.addEventListener('keydown', begin);
+  field.addEventListener('input', (event) => { begin(); state.current.transforms[id] = Number(event.target.value); markDirty(); renderPreview({ refreshPalette: false }); });
+  const finish = () => { commitEditorHistory(editStart, `调整${id === 'scale' ? '缩放' : id === 'rotation' ? '旋转' : '透明度'}`); editStart = null; };
+  field.addEventListener('change', finish); field.addEventListener('blur', finish);
 }
 document.querySelectorAll('[data-background]').forEach((button) => button.addEventListener('click', () => {
   document.querySelectorAll('[data-background]').forEach((item) => item.classList.toggle('active', item === button));
   $('#artboard').className = `artboard ${button.dataset.background}`;
 }));
-$('#zoom-in').addEventListener('click', () => { state.zoom = Math.min(1.8, state.zoom + .1); renderPreview(); });
-$('#zoom-out').addEventListener('click', () => { state.zoom = Math.max(.4, state.zoom - .1); renderPreview(); });
+$('#zoom-in').addEventListener('click', () => { state.zoom = Math.min(1.8, state.zoom + .1); renderPreview({ refreshPalette: false }); });
+$('#zoom-out').addEventListener('click', () => { state.zoom = Math.max(.4, state.zoom - .1); renderPreview({ refreshPalette: false }); });
 $('#source-toggle').addEventListener('click', () => { $('#source-editor').value = state.current.svg; $('#source-status').textContent = '编辑后先安全校验再应用'; $('#source-dialog').showModal(); });
 $('#apply-source').addEventListener('click', async (event) => {
   event.preventDefault(); clearTimeout(validationTimer);
   try {
     await api('/api/validate', { method: 'POST', body: JSON.stringify({ svg: $('#source-editor').value }) });
-    state.current.svg = $('#source-editor').value.trim(); markDirty(); renderPreview(); $('#source-dialog').close(); toast('源码已安全应用');
+    const before = snapshotCurrent();
+    state.current.svg = $('#source-editor').value.trim(); commitEditorHistory(before, '编辑 SVG 源码'); markDirty(); renderPreview(); $('#source-dialog').close(); toast('源码已安全应用');
   } catch (error) { $('#source-status').textContent = error.message; }
 });
 $('#refresh-palette').addEventListener('click', renderPalette);
+$('#undo-button').addEventListener('click', undoEditorChange);
+document.addEventListener('keydown', (event) => {
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.key.toLowerCase() !== 'z') return;
+  if (event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  event.preventDefault(); undoEditorChange();
+});
 $('#import-button').addEventListener('click', () => $('#file-input').click());
 $('#file-input').addEventListener('change', async (event) => {
   const file = event.target.files[0]; if (!file) return;
   try {
+    const before = snapshotCurrent();
     const text = await file.text(); const data = file.name.toLowerCase().endsWith('.svg') ? { name: file.name.replace(/\.svg$/i, ''), tags: ['导入'], svg: text } : JSON.parse(text);
     await api('/api/validate', { method: 'POST', body: JSON.stringify({ svg: data.svg }) });
     state.current = { id: data.id ?? null, name: data.name ?? '导入素材', tags: data.tags ?? ['导入'], svg: data.svg, transforms: data.transforms ?? { scale: 1, rotation: 0, opacity: 1 } };
+    commitEditorHistory(before, '导入素材');
     markDirty(); syncFields(); toast('素材已导入，保存后进入素材库');
   } catch (error) { toast(error.message, 'error'); }
   event.target.value = '';

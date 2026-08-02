@@ -34,7 +34,7 @@
           <button class="icon-button" id="new-button" aria-label="新建素材" title="新建素材">＋</button>
         </div>
         <label class="search-field"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索名字或标签"></label>
-        <div class="library-filter"><button class="chip active">全部</button><button class="chip">最近</button><button class="chip">收藏</button></div>
+        <div class="library-filter" aria-label="素材范围"><button class="chip active" data-library-view="active">全部</button><button class="chip" data-library-view="trash">回收站 <span id="trash-count">0</span></button></div>
         <div class="asset-list" id="asset-list" aria-live="polite"></div>
         <div class="library-footer"><span class="status-dot"></span><span id="library-status">本地素材库</span></div>
       </aside>
@@ -61,17 +61,15 @@
             </div>
           </div>
         </div>
-        <div class="filmstrip">
-          <div class="filmstrip-label"><span class="kicker">VERSIONS</span><b>版本胶片</b></div>
-          <button class="version-card active"><span class="version-thumb mini-strawberry"></span><b>当前草稿</b><small>正在编辑</small></button>
-          <button class="version-add" id="snapshot-button"><span>＋</span> 保存快照</button>
-        </div>
       </section>
 
       <aside class="inspector panel">
         <div class="panel-heading">
           <div><span class="kicker">INSPECTOR</span><h2>细节微调</h2></div>
-          <button class="icon-button" id="source-toggle" aria-label="编辑 SVG 源码" title="源码">&lt;/&gt;</button>
+          <div class="inspector-actions">
+            <button class="icon-button" id="undo-button" aria-label="撤销上一步修改" title="没有可撤销的修改" disabled>↶</button>
+            <button class="icon-button" id="source-toggle" aria-label="编辑 SVG 源码" title="源码">&lt;/&gt;</button>
+          </div>
         </div>
 
         <section class="inspector-section ai-card">
@@ -103,6 +101,7 @@
         <section class="inspector-section">
           <div class="section-title"><span class="swatch-icon"></span><h3>色彩</h3><button class="text-button" id="refresh-palette">重新读取</button></div>
           <div class="palette" id="palette"></div>
+          <p class="palette-help" id="palette-help">悬停色块查看对应部位 · 点击修改颜色</p>
         </section>
 
         <section class="inspector-section">
