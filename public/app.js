@@ -5,7 +5,14 @@ const SAMPLE_SVG = `<svg viewBox="0 0 320 320" xmlns="http://www.w3.org/2000/svg
 const DEMO_SCENE_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:48px 24px;background:#f6efe6;color:#302b29;font:14px/1.5 system-ui,sans-serif}.demo-shell{max-width:920px;margin:auto}.demo-note{margin:0 0 18px;color:#948980;font-size:12px}.statusbar{position:relative;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:14px;min-height:94px;padding:16px 20px;border:1px solid rgba(55,42,36,.1);border-radius:18px;background:#fffaf4;box-shadow:0 14px 38px rgba(62,45,36,.09)}.avatar{display:grid;place-items:center;width:58px;height:58px;border-radius:17px;background:#87cdb9;color:#fff;font-size:24px}.copy b,.copy span{display:block}.copy b{font:600 18px Georgia,serif}.copy span{margin-top:5px;color:#8f837a;font-size:11px}.meters{display:flex;gap:8px}.pill{padding:7px 10px;border-radius:99px;background:#eee4d7;color:#675f5a;font-size:11px}.content{display:grid;grid-template-columns:1.2fr .8fr;gap:18px;margin-top:18px}.card{min-height:180px;padding:20px;border-radius:16px;background:rgba(255,250,244,.72)}@media(max-width:390px){body{padding:24px 12px}.statusbar{grid-template-columns:auto 1fr;padding:13px}.meters{grid-column:1/-1}.content{grid-template-columns:1fr}.pill{font-size:10px}.copy b{font-size:16px}}@media(max-width:320px){body{padding:18px 8px}.statusbar{gap:9px}.avatar{width:48px;height:48px}.meters{gap:4px}.pill{padding:6px 7px}}</style></head><body><main class="demo-shell"><p class="demo-note">SVG Atelier · 响应式状态栏试摆纸样</p><section class="statusbar"><div class="avatar">芽</div><div class="copy"><b>莓果旅店</b><span>傍晚 · 二楼休息室</span></div><div class="meters"><span class="pill">心情 82</span><span class="pill">体力 64</span></div></section><section class="content"><div class="card">角色状态与近期事件</div><div class="card">随身物品</div></section></main></body></html>`;
 
 const $ = (selector) => document.querySelector(selector);
-const state = { assets: [], current: { id: null, name: '草莓云朵', tags: ['贴纸', '示例'], svg: SAMPLE_SVG, transforms: { scale: 1, rotation: 0, opacity: 1 } }, providers: [], reference: '', zoom: 1, dirty: false };
+const API_KEY_SESSION = 'svg-atelier-api-keys-v1';
+
+function readSessionApiKeys() {
+  try { return JSON.parse(sessionStorage.getItem(API_KEY_SESSION) || '{}'); }
+  catch { return {}; }
+}
+
+const state = { assets: [], current: { id: null, name: '草莓云朵', tags: ['贴纸', '示例'], svg: SAMPLE_SVG, transforms: { scale: 1, rotation: 0, opacity: 1 } }, providers: [], apiKeys: readSessionApiKeys(), modelLists: {}, reference: '', zoom: 1, dirty: false };
 let toastTimer;
 let validationTimer;
 
@@ -135,7 +142,66 @@ function updateProviderFields() {
   if (!provider) return;
   $('#model-input').value = provider.model;
   $('#base-url-input').value = provider.baseUrl;
-  $('#provider-help').textContent = `${provider.configured ? '密钥已从环境变量载入' : `未配置 ${provider.envKey}`}${provider.experimentalVision ? ' · 图片输入为实验性' : ''}`;
+  $('#api-key-input').value = state.apiKeys[provider.id] ?? '';
+  $('#api-key-input').placeholder = provider.configured ? `已配置 ${provider.envKey}，可留空` : '在当前标签页中使用';
+  renderModelOptions(provider.id);
+  updateProviderHelp(provider);
+}
+
+function persistApiKey() {
+  const providerId = $('#provider-select').value;
+  const value = $('#api-key-input').value.trim();
+  if (value) state.apiKeys[providerId] = value;
+  else delete state.apiKeys[providerId];
+  try { sessionStorage.setItem(API_KEY_SESSION, JSON.stringify(state.apiKeys)); } catch {}
+  updateProviderHelp(state.providers.find((item) => item.id === providerId));
+}
+
+function updateProviderHelp(provider, message = '') {
+  if (!provider) return;
+  const source = state.apiKeys[provider.id]
+    ? 'API Key 已保存在当前标签页'
+    : provider.configured ? `使用本机环境变量 ${provider.envKey}` : '请填写 API Key；关闭标签页后自动清除';
+  $('#provider-help').textContent = `${message || source}${provider.experimentalVision ? ' · 图片输入为实验性' : ''}`;
+}
+
+function renderModelOptions(providerId) {
+  const list = $('#model-options');
+  list.replaceChildren();
+  (state.modelLists[providerId] ?? []).forEach((model) => {
+    const option = document.createElement('option');
+    option.value = model;
+    list.append(option);
+  });
+}
+
+async function discoverAvailableModels({ quiet = false } = {}) {
+  const provider = state.providers.find((item) => item.id === $('#provider-select').value);
+  if (!provider) return;
+  persistApiKey();
+  if (!state.apiKeys[provider.id] && !provider.configured) {
+    if (!quiet) toast('请先填写 API Key', 'error');
+    return updateProviderHelp(provider, '填写 API Key 后即可获取模型');
+  }
+  const button = $('#discover-models');
+  button.disabled = true; button.dataset.state = 'loading'; button.textContent = '探测中';
+  try {
+    const { models } = await api('/api/models', { method: 'POST', body: JSON.stringify({
+      provider: provider.id,
+      baseUrl: $('#base-url-input').value.trim(),
+      apiKey: state.apiKeys[provider.id] || undefined,
+    }) });
+    state.modelLists[provider.id] = models;
+    renderModelOptions(provider.id);
+    if (models.length && !models.includes($('#model-input').value.trim())) $('#model-input').value = models[0];
+    button.dataset.state = 'success'; button.textContent = `${models.length} 个`;
+    updateProviderHelp(provider, models.length ? `已获取 ${models.length} 个可用模型，可输入搜索` : '接口没有返回可用模型');
+    if (!quiet) toast(models.length ? `已获取 ${models.length} 个模型` : '接口没有返回模型', models.length ? 'info' : 'error');
+  } catch (error) {
+    button.dataset.state = 'error'; button.textContent = '重试';
+    updateProviderHelp(provider, `模型获取失败：${error.message}`);
+    if (!quiet) toast(error.message, 'error');
+  } finally { button.disabled = false; }
 }
 
 async function saveCurrent() {
@@ -155,6 +221,7 @@ async function generate() {
   try {
     const generated = await api('/api/generate', { method: 'POST', body: JSON.stringify({
       provider: $('#provider-select').value,
+      apiKey: $('#api-key-input').value.trim() || undefined,
       model: $('#model-input').value,
       baseUrl: $('#base-url-input').value,
       prompt: $('#prompt-input').value,
@@ -402,8 +469,27 @@ $('#search').addEventListener('input', renderLibrary);
 $('#new-button').addEventListener('click', newAsset);
 $('#save-button').addEventListener('click', saveCurrent);
 $('#snapshot-button').addEventListener('click', saveCurrent);
-$('#generate-button').addEventListener('click', generate);
-$('#provider-select').addEventListener('change', updateProviderFields);
+$('#ai-form').addEventListener('submit', (event) => { event.preventDefault(); generate(); });
+$('#provider-select').addEventListener('change', () => {
+  updateProviderFields();
+  const provider = state.providers.find((item) => item.id === $('#provider-select').value);
+  if (state.apiKeys[provider?.id] || provider?.configured) discoverAvailableModels({ quiet: true });
+});
+$('#api-key-input').addEventListener('input', persistApiKey);
+$('#api-key-input').addEventListener('change', () => discoverAvailableModels());
+$('#base-url-input').addEventListener('change', () => {
+  const provider = state.providers.find((item) => item.id === $('#provider-select').value);
+  if (state.apiKeys[provider?.id] || provider?.configured) discoverAvailableModels({ quiet: true });
+});
+$('#discover-models').addEventListener('click', () => discoverAvailableModels());
+$('#api-key-toggle').addEventListener('click', () => {
+  const input = $('#api-key-input');
+  const visible = input.type === 'text';
+  input.type = visible ? 'password' : 'text';
+  $('#api-key-toggle').textContent = visible ? '显示' : '隐藏';
+  $('#api-key-toggle').setAttribute('aria-pressed', String(!visible));
+  $('#api-key-toggle').setAttribute('aria-label', visible ? '显示 API Key' : '隐藏 API Key');
+});
 $('#reference-button').addEventListener('click', () => $('#image-input').click());
 $('#reference-image').addEventListener('click', () => $('#image-input').click());
 $('#image-input').addEventListener('change', async (event) => {

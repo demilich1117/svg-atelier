@@ -80,6 +80,56 @@ async function requestJson(url, init, signal) {
   return data;
 }
 
+function providerConfig(request) {
+  const preset = PROVIDERS[request.provider];
+  if (!preset) throw new Error('未知模型提供方');
+  const config = {
+    ...preset,
+    baseUrl: request.baseUrl || preset.baseUrl,
+    model: request.model || preset.model,
+  };
+  if (!config.baseUrl) throw new Error('请填写 API Base URL');
+  if (!/^https:\/\//i.test(config.baseUrl) && !/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i.test(config.baseUrl)) {
+    throw new Error('API 地址必须使用 HTTPS；仅 localhost 允许 HTTP');
+  }
+  return { preset, config };
+}
+
+function requestApiKey(request, preset, env) {
+  return String(request.apiKey || env?.[preset.envKey] || process.env[preset.envKey] || '').trim();
+}
+
+function normalizedModels(items) {
+  return [...new Set(items.filter(Boolean).map((item) => String(item).replace(/^models\//, '')))].sort((a, b) => a.localeCompare(b));
+}
+
+export async function discoverModels(request, options = {}) {
+  const { preset, config } = providerConfig(request);
+  const apiKey = requestApiKey(request, preset, options.env);
+  if (!apiKey) throw new Error(`请填写 API Key，或配置 ${preset.envKey}`);
+  const baseUrl = String(config.baseUrl).replace(/\/$/, '');
+  let data;
+
+  if (config.protocol === 'anthropic-messages') {
+    data = await requestJson(`${baseUrl}/v1/models`, {
+      headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+    }, options.signal);
+    return normalizedModels((data.data ?? []).map((item) => item.id));
+  }
+
+  if (config.protocol === 'gemini-generate-content') {
+    data = await requestJson(`${baseUrl}/models?key=${encodeURIComponent(apiKey)}`, {}, options.signal);
+    return normalizedModels((data.models ?? [])
+      .filter((item) => !item.supportedGenerationMethods || item.supportedGenerationMethods.includes('generateContent'))
+      .map((item) => item.name));
+  }
+
+  data = await requestJson(`${baseUrl}/models`, {
+    headers: { authorization: `Bearer ${apiKey}` },
+  }, options.signal);
+  return normalizedModels((data.data ?? data.models ?? []).map((item) => typeof item === 'string' ? item : item.id ?? item.name));
+}
+
 function extractOpenAIText(data) {
   if (data.output_text) return data.output_text;
   return (data.output ?? []).flatMap((item) => item.content ?? []).map((item) => item.text ?? item.output_text ?? '').join('\n')
@@ -91,7 +141,7 @@ async function callProvider(config, payload, apiKey, signal) {
   const text = generationPrompt(payload);
   const image = payload.imageDataUrl ? splitDataUrl(payload.imageDataUrl) : null;
   const baseUrl = String(config.baseUrl).replace(/\/$/, '');
-  if (!apiKey) throw new Error(`未配置 ${config.envKey}`);
+  if (!apiKey) throw new Error(`请填写 API Key，或配置 ${config.envKey}`);
   if (!config.model) throw new Error('请填写模型名称');
 
   if (config.protocol === 'openai-responses') {
@@ -156,18 +206,8 @@ function parseGenerated(text) {
 }
 
 export async function generateWithProvider(request, options = {}) {
-  const preset = PROVIDERS[request.provider];
-  if (!preset) throw new Error('未知模型提供方');
-  const config = {
-    ...preset,
-    baseUrl: request.baseUrl || preset.baseUrl,
-    model: request.model || preset.model,
-  };
-  if (!config.baseUrl) throw new Error('请填写 API Base URL');
-  if (!/^https:\/\//i.test(config.baseUrl) && !/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i.test(config.baseUrl)) {
-    throw new Error('API 地址必须使用 HTTPS；仅 localhost 允许 HTTP');
-  }
-  const apiKey = options.env?.[preset.envKey] ?? process.env[preset.envKey];
+  const { preset, config } = providerConfig(request);
+  const apiKey = requestApiKey(request, preset, options.env);
   const text = await callProvider(config, request, apiKey, options.signal);
   return { ...parseGenerated(text), provider: { id: request.provider, model: config.model } };
 }

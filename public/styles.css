@@ -114,12 +114,21 @@ h3 { margin: 0; font-size: 13px; font-weight: 650; }
 .text-button { padding: 3px; border: 0; color: var(--blue); background: transparent; font-size: 10px; }
 .ai-card { margin: 0 10px 10px; padding: 14px; border: 1px solid rgba(113,132,174,.18); border-radius: 14px; background: rgba(113,132,174,.07); }
 .ai-card .section-title span { color: var(--blue); }
+.ai-form { margin: 0; }
 .inspector label { display: grid; gap: 6px; margin-top: 10px; color: var(--ink-soft); font-size: 10px; }
 .inspector input:not([type=range]), .inspector select, .inspector textarea { width: 100%; border: 1px solid transparent; border-radius: 8px; background: var(--inset); outline: 0; }
 .inspector input:not([type=range]), .inspector select { height: 36px; padding: 0 9px; }
 .inspector textarea { resize: vertical; min-height: 66px; padding: 9px; }
 .inspector input:focus, .inspector select:focus, .inspector textarea:focus { border-color: rgba(113,132,174,.48); background: #f4ede4; }
 .provider-fields { display: grid; grid-template-columns: 1fr; gap: 7px; margin-top: 7px; }
+.provider-fields > label { margin-top: 0; }
+.secret-field, .model-discovery-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px; }
+.secret-field button, .model-discovery-row button { min-width: 58px; height: 36px; padding: 0 8px; border: 1px solid rgba(113,132,174,.18); border-radius: 8px; color: #53678f; background: rgba(255,255,255,.58); font-size: 10px; transition: transform 120ms var(--ease), background 160ms var(--ease), color 160ms var(--ease); }
+.secret-field button:hover, .model-discovery-row button:hover { color: #fff; background: var(--blue); }
+.secret-field button:active, .model-discovery-row button:active { transform: scale(.97); }
+.model-discovery-row button:disabled { cursor: wait; opacity: .58; }
+.model-discovery-row button[data-state="success"] { color: #3f7567; background: rgba(135,205,185,.2); }
+.model-discovery-row button[data-state="error"] { color: var(--coral-deep); background: rgba(233,111,120,.12); }
 .ai-button { width: 100%; margin-top: 9px; border-color: rgba(113,132,174,.28); color: #fff; background: var(--blue); }
 .ai-button:hover { background: #5f7199; }
 .ai-button:disabled { cursor: wait; opacity: .55; }

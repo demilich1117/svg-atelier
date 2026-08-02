@@ -10,6 +10,7 @@ SVG Atelier（SVG 工坊）是一款 local-first 的 SVG 装饰创作工具。�
 - 透明、浅色、深色背景检查
 - SVG / 工程 JSON 导入导出
 - OpenAI、OpenAI-compatible、Claude、Gemini、DeepSeek 配置与生成接口
+- 前端 API Key 会话输入与可用模型自动发现
 - CLI 校验和本地工作台
 - 场景试摆：把 SVG 临时摆进本地 HTML 或 localhost 开发页面
 - 1200 / 390 / 320 三档响应式预览与独立位置参数
@@ -53,7 +54,11 @@ svg-atelier studio --data-dir D:\\SVG-Library
 
 ## 模型密钥
 
-密钥只由本地 Node 进程读取，不会写入素材文件：
+在“AI 雕刻台”的 **API Key** 输入框中粘贴密钥。密钥默认以密码形式显示，只保存在当前浏览器标签页的 `sessionStorage`；关闭标签页后清除，不会写入素材、试摆方案或服务器数据目录。
+
+填写 Key 后离开输入框，工坊会自动请求可用模型；也可以点击“获取模型”重试。模型框仍允许手动输入，便于使用未出现在列表中的兼容模型。OpenAI-compatible 服务需要先填写自己的 API Base URL。
+
+也可以继续使用环境变量，前端 Key 留空时会自动回退：
 
 ```powershell
 $env:OPENAI_API_KEY='...'
