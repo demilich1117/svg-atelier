@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateWithProvider, listProviders } from '../src/providers/index.mjs';
+import { discoverModels, generateWithProvider, listProviders } from '../src/providers/index.mjs';
 
 const safeSvg = '<svg viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="5" r="4" fill="#ef7080"/></svg>';
 
@@ -31,6 +31,46 @@ test('OpenAI Responses adapter sends image input and validates SVG output', asyn
   assert.equal(request.init.headers.authorization, 'Bearer local-test-key');
   assert.equal(result.name, '圆点');
   assert.equal(result.provider.model, 'test-vision');
+});
+
+test('browser API key overrides the environment key', async (t) => {
+  const originalFetch = globalThis.fetch;
+  let authorization;
+  globalThis.fetch = async (url, init) => {
+    authorization = init.headers.authorization;
+    return new Response(JSON.stringify({ output_text: JSON.stringify({ name: '圆点', tags: [], svg: safeSvg }) }), { status: 200 });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await generateWithProvider({ provider: 'openai', apiKey: 'browser-key', model: 'vision', currentSvg: safeSvg }, { env: { OPENAI_API_KEY: 'environment-key' } });
+  assert.equal(authorization, 'Bearer browser-key');
+});
+
+test('discovers and sorts OpenAI-compatible models', async (t) => {
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, init) => {
+    request = { url, init };
+    return new Response(JSON.stringify({ data: [{ id: 'vision-z' }, { id: 'vision-a' }] }), { status: 200 });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const models = await discoverModels({ provider: 'compatible', apiKey: 'browser-key', baseUrl: 'https://example.com/v1' });
+  assert.deepEqual(models, ['vision-a', 'vision-z']);
+  assert.equal(request.url, 'https://example.com/v1/models');
+  assert.equal(request.init.headers.authorization, 'Bearer browser-key');
+});
+
+test('Gemini discovery keeps generateContent models and normalizes names', async (t) => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ models: [
+    { name: 'models/gemini-vision', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/embedding-only', supportedGenerationMethods: ['embedContent'] },
+  ] }), { status: 200 });
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const models = await discoverModels({ provider: 'gemini', apiKey: 'gemini-key' });
+  assert.deepEqual(models, ['gemini-vision']);
 });
 
 test('custom provider rejects insecure remote base URLs', async () => {

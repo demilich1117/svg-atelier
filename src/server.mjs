@@ -5,7 +5,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { AssetStore } from './core/storage.mjs';
 import { validateSvg } from './core/svg.mjs';
-import { generateWithProvider, listProviders } from './providers/index.mjs';
+import { discoverModels, generateWithProvider, listProviders } from './providers/index.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -56,11 +56,12 @@ export async function createStudioServer(options = {}) {
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://${host}`);
-      if (url.pathname === '/api/status' && req.method === 'GET') return json(res, 200, { ok: true, dataDir, version: '0.2.0' });
+      if (url.pathname === '/api/status' && req.method === 'GET') return json(res, 200, { ok: true, dataDir, version: '0.3.0' });
       if (url.pathname === '/api/providers' && req.method === 'GET') return json(res, 200, listProviders());
       if (url.pathname === '/api/assets' && req.method === 'GET') return json(res, 200, await store.list());
       if (url.pathname === '/api/assets' && req.method === 'POST') return json(res, 201, await store.save(await readJson(req)));
       if (url.pathname === '/api/validate' && req.method === 'POST') return json(res, 200, validateSvg((await readJson(req)).svg));
+      if (url.pathname === '/api/models' && req.method === 'POST') return json(res, 200, { models: await discoverModels(await readJson(req)) });
       if (url.pathname === '/api/generate' && req.method === 'POST') {
         const generated = await generateWithProvider(await readJson(req));
         return json(res, 200, generated);

@@ -76,14 +76,28 @@
 
         <section class="inspector-section ai-card">
           <div class="section-title"><span>✦</span><h3>AI 雕刻台</h3></div>
-          <label>模型提供方<select id="provider-select"></select></label>
-          <div class="provider-fields">
-            <input id="model-input" placeholder="模型名称">
-            <input id="base-url-input" placeholder="API Base URL">
-          </div>
-          <textarea id="prompt-input" rows="3" placeholder="例如：保留发型，把人物变成圆润的Q版贴纸……"></textarea>
-          <button class="button ai-button" id="generate-button"><span>✦</span> 根据参考图生成</button>
-          <p class="field-help" id="provider-help">密钥从本机环境变量读取</p>
+          <form class="ai-form" id="ai-form">
+            <label>模型提供方<select id="provider-select"></select></label>
+            <div class="provider-fields">
+              <label>API Key
+                <span class="secret-field">
+                  <input id="api-key-input" type="password" placeholder="在当前标签页中使用" autocomplete="off" autocapitalize="off" spellcheck="false">
+                  <button type="button" id="api-key-toggle" aria-label="显示 API Key" aria-pressed="false">显示</button>
+                </span>
+              </label>
+              <label>模型
+                <span class="model-discovery-row">
+                  <input id="model-input" list="model-options" placeholder="模型名称" autocomplete="off">
+                  <datalist id="model-options"></datalist>
+                  <button type="button" id="discover-models">获取模型</button>
+                </span>
+              </label>
+              <label>API Base URL<input id="base-url-input" placeholder="API Base URL" spellcheck="false"></label>
+            </div>
+            <textarea id="prompt-input" rows="3" placeholder="例如：保留发型，把人物变成圆润的Q版贴纸……"></textarea>
+            <button class="button ai-button" type="submit" id="generate-button"><span>✦</span> 根据参考图生成</button>
+            <p class="field-help" id="provider-help">API Key 仅保存在当前标签页，也可以继续使用环境变量</p>
+          </form>
         </section>
 
         <section class="inspector-section">
