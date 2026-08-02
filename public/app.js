@@ -1,4 +1,8 @@
+import { generatePlacementCode } from './scene-code.mjs';
+
 const SAMPLE_SVG = `<svg viewBox="0 0 320 320" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="草莓云朵"><defs><linearGradient id="cloud" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffdf8"/><stop offset="1" stop-color="#f2e8dd"/></linearGradient></defs><g data-layer-id="shadow" data-layer-name="贴纸阴影" opacity=".16"><ellipse cx="160" cy="274" rx="92" ry="18" fill="#665e59"/></g><g data-layer-id="cloud" data-layer-name="云朵"><path d="M77 231c-33 0-53-18-53-44 0-23 17-41 41-44 5-38 34-65 72-65 30 0 55 17 67 43 8-5 18-8 28-8 31 0 56 25 56 56 0 34-26 62-64 62H77z" fill="url(#cloud)" stroke="#2e2927" stroke-width="8" stroke-linejoin="round"/></g><g data-layer-id="face" data-layer-name="表情" fill="#2e2927"><ellipse cx="118" cy="181" rx="8" ry="11"/><ellipse cx="203" cy="181" rx="8" ry="11"/><path d="M143 201c10 12 25 12 35 0" fill="none" stroke="#2e2927" stroke-width="7" stroke-linecap="round"/><ellipse cx="91" cy="202" rx="17" ry="9" fill="#e96f78" opacity=".38"/><ellipse cx="230" cy="202" rx="17" ry="9" fill="#e96f78" opacity=".38"/></g><g data-layer-id="strawberry" data-layer-name="草莓"><path d="M160 112c-31-8-51-27-48-50 27-4 43 4 48 20 8-17 26-24 48-17-2 22-19 40-48 47z" fill="#87cdb9" stroke="#2e2927" stroke-width="7" stroke-linejoin="round"/><path d="M119 111c0-28 18-48 41-48s41 20 41 48c0 36-25 63-41 76-16-13-41-40-41-76z" fill="#e96f78" stroke="#2e2927" stroke-width="8"/><g fill="#efd27c"><ellipse cx="143" cy="110" rx="4" ry="7"/><ellipse cx="177" cy="108" rx="4" ry="7"/><ellipse cx="160" cy="137" rx="4" ry="7"/></g></g></svg>`;
+
+const DEMO_SCENE_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:48px 24px;background:#f6efe6;color:#302b29;font:14px/1.5 system-ui,sans-serif}.demo-shell{max-width:920px;margin:auto}.demo-note{margin:0 0 18px;color:#948980;font-size:12px}.statusbar{position:relative;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:14px;min-height:94px;padding:16px 20px;border:1px solid rgba(55,42,36,.1);border-radius:18px;background:#fffaf4;box-shadow:0 14px 38px rgba(62,45,36,.09)}.avatar{display:grid;place-items:center;width:58px;height:58px;border-radius:17px;background:#87cdb9;color:#fff;font-size:24px}.copy b,.copy span{display:block}.copy b{font:600 18px Georgia,serif}.copy span{margin-top:5px;color:#8f837a;font-size:11px}.meters{display:flex;gap:8px}.pill{padding:7px 10px;border-radius:99px;background:#eee4d7;color:#675f5a;font-size:11px}.content{display:grid;grid-template-columns:1.2fr .8fr;gap:18px;margin-top:18px}.card{min-height:180px;padding:20px;border-radius:16px;background:rgba(255,250,244,.72)}@media(max-width:390px){body{padding:24px 12px}.statusbar{grid-template-columns:auto 1fr;padding:13px}.meters{grid-column:1/-1}.content{grid-template-columns:1fr}.pill{font-size:10px}.copy b{font-size:16px}}@media(max-width:320px){body{padding:18px 8px}.statusbar{gap:9px}.avatar{width:48px;height:48px}.meters{gap:4px}.pill{padding:6px 7px}}</style></head><body><main class="demo-shell"><p class="demo-note">SVG Atelier · 响应式状态栏试摆纸样</p><section class="statusbar"><div class="avatar">芽</div><div class="copy"><b>莓果旅店</b><span>傍晚 · 二楼休息室</span></div><div class="meters"><span class="pill">心情 82</span><span class="pill">体力 64</span></div></section><section class="content"><div class="card">角色状态与近期事件</div><div class="card">随身物品</div></section></main></body></html>`;
 
 const $ = (selector) => document.querySelector(selector);
 const state = { assets: [], current: { id: null, name: '草莓云朵', tags: ['贴纸', '示例'], svg: SAMPLE_SVG, transforms: { scale: 1, rotation: 0, opacity: 1 } }, providers: [], reference: '', zoom: 1, dirty: false };
@@ -169,6 +173,229 @@ function download(name, content, type) {
   setTimeout(() => URL.revokeObjectURL(link.href), 500);
 }
 
+const scene = {
+  width: 1200,
+  heights: { 1200: 720, 390: 720, 320: 640 },
+  scale: 1,
+  placements: [],
+  selectedId: null,
+  format: 'img',
+  source: { type: 'demo', label: '内置状态栏示例' },
+};
+
+function sceneSelected() {
+  return scene.placements.find((item) => item.id === scene.selectedId) ?? null;
+}
+
+function scenePlacementState(placement, width = scene.width) {
+  const key = String(width);
+  if (!placement.breakpoints[key]) {
+    const base = placement.breakpoints['1200'];
+    const ratio = width / 1200;
+    placement.breakpoints[key] = {
+      ...base,
+      x: Math.round(base.x * ratio),
+      y: Math.round(base.y),
+      width: Math.max(40, Math.round(base.width * Math.min(1, ratio * 1.35))),
+    };
+  }
+  return placement.breakpoints[key];
+}
+
+function svgDataUrl(svg) {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function fitScene() {
+  const host = $('#scene-viewport-host');
+  if (!host?.clientWidth) return;
+  const height = scene.heights[scene.width];
+  scene.scale = Math.min((host.clientWidth - 48) / scene.width, (host.clientHeight - 48) / height, 1);
+  const frame = $('#scene-viewport-frame');
+  const surface = $('#scene-surface');
+  frame.style.width = `${scene.width * scene.scale}px`;
+  frame.style.height = `${height * scene.scale}px`;
+  frame.dataset.width = scene.width;
+  surface.style.width = `${scene.width}px`;
+  surface.style.height = `${height}px`;
+  surface.style.transform = `scale(${scene.scale})`;
+  $('#scene-viewport-label').textContent = `${scene.width} × ${height}`;
+  $('#scene-scale-label').textContent = `画布 ${Math.round(scene.scale * 100)}%`;
+}
+
+function updateSceneElement(element, placement) {
+  const value = scenePlacementState(placement);
+  element.style.left = `${value.x}px`;
+  element.style.top = `${value.y}px`;
+  element.style.width = `${value.width}px`;
+  element.style.height = `${value.width}px`;
+  element.style.transform = `rotate(${value.rotation}deg)`;
+  element.style.opacity = value.opacity;
+  element.style.zIndex = value.zIndex;
+}
+
+function beginScenePointer(event, element, placement, mode) {
+  event.preventDefault(); event.stopPropagation();
+  selectScenePlacement(placement.id);
+  const value = scenePlacementState(placement);
+  const start = { x: event.clientX, y: event.clientY, px: value.x, py: value.y, width: value.width };
+  try { element.setPointerCapture(event.pointerId); } catch {}
+  const move = (moveEvent) => {
+    const dx = (moveEvent.clientX - start.x) / scene.scale;
+    const dy = (moveEvent.clientY - start.y) / scene.scale;
+    if (mode === 'resize') {
+      const maxWidth = Math.max(24, Math.min(scene.width - value.x, scene.heights[scene.width] - value.y));
+      value.width = Math.min(maxWidth, Math.max(24, Math.round(start.width + Math.max(dx, dy))));
+    } else {
+      value.x = Math.min(scene.width - value.width, Math.max(0, Math.round(start.px + dx)));
+      value.y = Math.min(scene.heights[scene.width] - value.width, Math.max(0, Math.round(start.py + dy)));
+    }
+    updateSceneElement(element, placement); syncSceneControls();
+  };
+  const end = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+}
+
+function sceneItemKeydown(event, placement) {
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Delete', 'Backspace'].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key === 'Delete' || event.key === 'Backspace') return deleteScenePlacement();
+  const value = scenePlacementState(placement);
+  const step = event.shiftKey ? 10 : 1;
+  if (event.key === 'ArrowLeft') value.x -= step;
+  if (event.key === 'ArrowRight') value.x += step;
+  if (event.key === 'ArrowUp') value.y -= step;
+  if (event.key === 'ArrowDown') value.y += step;
+  renderScenePlacements(); syncSceneControls();
+}
+
+function renderScenePlacements() {
+  const overlay = $('#scene-overlay');
+  overlay.replaceChildren();
+  for (const placement of scene.placements) {
+    const element = document.createElement('div');
+    element.className = `scene-item${placement.id === scene.selectedId ? ' selected' : ''}`;
+    element.tabIndex = 0; element.role = 'button'; element.ariaLabel = `${placement.name}，可拖动贴纸`;
+    element.dataset.placementId = placement.id;
+    const image = document.createElement('img'); image.src = svgDataUrl(placement.svg); image.alt = '';
+    const handle = document.createElement('span'); handle.className = 'resize-handle'; handle.title = '拖动调整大小';
+    element.append(image, handle); updateSceneElement(element, placement);
+    element.addEventListener('pointerdown', (event) => beginScenePointer(event, element, placement, event.target === handle ? 'resize' : 'move'));
+    element.addEventListener('keydown', (event) => sceneItemKeydown(event, placement));
+    overlay.append(element);
+  }
+  renderSceneLayers();
+}
+
+function renderSceneLayers() {
+  const list = $('#scene-layer-list'); list.replaceChildren();
+  if (!scene.placements.length) {
+    const empty = document.createElement('div'); empty.className = 'scene-layer-empty'; empty.textContent = '还没有贴纸，点击上方素材加入。'; list.append(empty); return;
+  }
+  scene.placements.slice().reverse().forEach((placement) => {
+    const button = document.createElement('button');
+    button.className = `scene-layer${placement.id === scene.selectedId ? ' active' : ''}`;
+    button.textContent = placement.name; button.addEventListener('click', () => selectScenePlacement(placement.id));
+    list.append(button);
+  });
+}
+
+function syncSceneControls() {
+  const placement = sceneSelected();
+  $('#scene-controls').disabled = !placement; $('#scene-delete').disabled = !placement;
+  $('#scene-selection-name').textContent = placement?.name ?? '尚未选择贴纸';
+  if (!placement) return;
+  const value = scenePlacementState(placement);
+  $('#scene-x').value = value.x; $('#scene-y').value = value.y; $('#scene-width').value = value.width; $('#scene-z').value = value.zIndex;
+  $('#scene-rotation').value = value.rotation; $('#scene-opacity').value = value.opacity;
+  $('#scene-rotation-output').textContent = `${value.rotation}°`; $('#scene-opacity-output').textContent = `${Math.round(value.opacity * 100)}%`;
+}
+
+function selectScenePlacement(id) {
+  scene.selectedId = id; renderScenePlacements(); syncSceneControls();
+}
+
+function addCurrentToScene() {
+  const width = Math.min(120, Math.round(scene.width * .24));
+  const placement = {
+    id: crypto.randomUUID(), name: state.current.name || '未命名贴纸', svg: state.current.svg,
+    breakpoints: { 1200: { x: Math.round((1200 - width) / 2), y: 120, width, rotation: 0, opacity: 1, zIndex: scene.placements.length + 2 } },
+  };
+  scene.placements.push(placement); scene.selectedId = placement.id;
+  for (const breakpoint of [390, 320]) scenePlacementState(placement, breakpoint);
+  renderScenePlacements(); syncSceneControls(); toast('贴纸已放到试摆页面中央');
+}
+
+function deleteScenePlacement() {
+  if (!scene.selectedId) return;
+  scene.placements = scene.placements.filter((item) => item.id !== scene.selectedId);
+  scene.selectedId = scene.placements.at(-1)?.id ?? null;
+  renderScenePlacements(); syncSceneControls();
+}
+
+function setSceneBreakpoint(width) {
+  scene.width = Number(width);
+  document.querySelectorAll('[data-scene-width]').forEach((button) => button.classList.toggle('active', Number(button.dataset.sceneWidth) === scene.width));
+  scene.placements.forEach((placement) => scenePlacementState(placement));
+  fitScene(); renderScenePlacements(); syncSceneControls();
+}
+
+function updateSceneSourceDemo() {
+  const frame = $('#scene-page'); frame.setAttribute('sandbox', 'allow-forms'); frame.removeAttribute('src'); frame.srcdoc = DEMO_SCENE_HTML;
+  scene.source = { type: 'demo', label: '内置状态栏示例' };
+  $('#scene-source-status').textContent = '当前使用内置状态栏示例。本地 HTML 以无脚本沙箱打开。';
+}
+
+function loadSceneUrl() {
+  try {
+    const value = $('#scene-url').value.trim(); const url = new URL(value);
+    if (!['localhost', '127.0.0.1'].includes(url.hostname)) throw new Error('仅允许 localhost 或 127.0.0.1 开发页面');
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error('开发页面必须使用 HTTP 或 HTTPS');
+    const frame = $('#scene-page'); frame.removeAttribute('srcdoc'); frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-same-origin'); frame.src = url.href;
+    scene.source = { type: 'localhost', value: url.href, label: url.href };
+    $('#scene-source-status').textContent = 'localhost 已载入；若页面拒绝 iframe，请检查 X-Frame-Options 或 CSP。';
+  } catch (error) { toast(error.message, 'error'); }
+}
+
+async function loadSceneHtml(file) {
+  if (!file) return;
+  if (file.size > 5_000_000) return toast('HTML 文件不能超过 5MB', 'error');
+  const html = await file.text(); const frame = $('#scene-page');
+  frame.removeAttribute('src'); frame.setAttribute('sandbox', 'allow-forms'); frame.srcdoc = html;
+  scene.source = { type: 'html', label: file.name };
+  $('#scene-source-status').textContent = `${file.name} 已在无脚本沙箱中载入；相对资源建议改用 localhost 方式预览。`;
+}
+
+function generateSceneOutput() {
+  try {
+    const placement = sceneSelected();
+    const output = generatePlacementCode(placement, { format: scene.format, assetPath: $('#scene-asset-path').value.trim() });
+    $('#scene-code-output').value = output.combined; $('#scene-copy').disabled = false; toast('响应式接入代码已生成');
+  } catch (error) { toast(error.message, 'error'); }
+}
+
+function openScene() {
+  $('#scene-current-thumb').innerHTML = state.current.svg; $('#scene-current-name').textContent = state.current.name || '当前 SVG';
+  if (!$('#scene-page').src && !$('#scene-page').srcdoc) updateSceneSourceDemo();
+  $('#scene-dialog').showModal(); requestAnimationFrame(() => { fitScene(); renderScenePlacements(); syncSceneControls(); });
+}
+
+function updateSceneNumber(field, key) {
+  const placement = sceneSelected(); if (!placement) return;
+  const value = scenePlacementState(placement); const input = Number(field.value);
+  if (key === 'width') value.width = Math.min(Math.max(24, input), Math.min(scene.width - value.x, scene.heights[scene.width] - value.y));
+  else if (key === 'x') value.x = Math.min(scene.width - value.width, Math.max(0, input));
+  else if (key === 'y') value.y = Math.min(scene.heights[scene.width] - value.width, Math.max(0, input));
+  else value[key] = input;
+  renderScenePlacements(); syncSceneControls();
+}
+
 $('#asset-name').addEventListener('input', (event) => { state.current.name = event.target.value; markDirty(); });
 $('#tags-input').addEventListener('input', () => markDirty());
 $('#search').addEventListener('input', renderLibrary);
@@ -222,5 +449,36 @@ $('#export-button').addEventListener('click', () => {
   download(`${slug}.svg-atelier.json`, JSON.stringify({ ...state.current, schemaVersion: 1 }, null, 2), 'application/json');
   toast('已导出 SVG 与工程文件');
 });
+
+$('#scene-button').addEventListener('click', openScene);
+$('#scene-close').addEventListener('click', () => $('#scene-dialog').close());
+$('#scene-add-current').addEventListener('click', addCurrentToScene);
+$('#scene-delete').addEventListener('click', deleteScenePlacement);
+$('#scene-load-url').addEventListener('click', loadSceneUrl);
+$('#scene-url').addEventListener('keydown', (event) => { if (event.key === 'Enter') loadSceneUrl(); });
+$('#scene-load-html').addEventListener('click', () => $('#scene-html-input').click());
+$('#scene-html-input').addEventListener('change', async (event) => {
+  await loadSceneHtml(event.target.files[0]); event.target.value = '';
+});
+$('#scene-load-demo').addEventListener('click', updateSceneSourceDemo);
+document.querySelectorAll('[data-scene-width]').forEach((button) => button.addEventListener('click', () => setSceneBreakpoint(button.dataset.sceneWidth)));
+document.querySelectorAll('[data-scene-format]').forEach((button) => button.addEventListener('click', () => {
+  scene.format = button.dataset.sceneFormat;
+  document.querySelectorAll('[data-scene-format]').forEach((item) => item.classList.toggle('active', item === button));
+  $('#scene-asset-path').closest('label').hidden = scene.format === 'inline';
+}));
+for (const [id, key] of [['scene-x', 'x'], ['scene-y', 'y'], ['scene-width', 'width'], ['scene-z', 'zIndex'], ['scene-rotation', 'rotation'], ['scene-opacity', 'opacity']]) {
+  $(`#${id}`).addEventListener('input', (event) => updateSceneNumber(event.target, key));
+}
+$('#scene-generate').addEventListener('click', generateSceneOutput);
+$('#scene-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('#scene-code-output').value); toast('代码已复制'); }
+  catch { $('#scene-code-output').select(); document.execCommand('copy'); toast('代码已复制'); }
+});
+$('#scene-export').addEventListener('click', () => {
+  download('svg-atelier-scene.json', JSON.stringify({ schemaVersion: 1, kind: 'svg-atelier-scene', source: scene.source, placements: scene.placements }, null, 2), 'application/json');
+  toast('试摆方案已导出');
+});
+new ResizeObserver(() => { if ($('#scene-dialog').open) fitScene(); }).observe($('#scene-viewport-host'));
 
 loadInitial().catch((error) => toast(error.message, 'error'));

@@ -11,7 +11,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
 const MIME = new Map([
   ['.html', 'text/html; charset=utf-8'], ['.css', 'text/css; charset=utf-8'],
-  ['.js', 'text/javascript; charset=utf-8'], ['.svg', 'image/svg+xml; charset=utf-8'],
+  ['.js', 'text/javascript; charset=utf-8'], ['.mjs', 'text/javascript; charset=utf-8'], ['.svg', 'image/svg+xml; charset=utf-8'],
   ['.json', 'application/json; charset=utf-8'],
 ]);
 
@@ -20,7 +20,7 @@ function send(res, status, body, type = 'application/json; charset=utf-8') {
     'content-type': type,
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
-    'content-security-policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'",
+    'content-security-policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-src 'self' http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'",
   });
   res.end(body);
 }
@@ -56,7 +56,7 @@ export async function createStudioServer(options = {}) {
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://${host}`);
-      if (url.pathname === '/api/status' && req.method === 'GET') return json(res, 200, { ok: true, dataDir, version: '0.1.0' });
+      if (url.pathname === '/api/status' && req.method === 'GET') return json(res, 200, { ok: true, dataDir, version: '0.2.0' });
       if (url.pathname === '/api/providers' && req.method === 'GET') return json(res, 200, listProviders());
       if (url.pathname === '/api/assets' && req.method === 'GET') return json(res, 200, await store.list());
       if (url.pathname === '/api/assets' && req.method === 'POST') return json(res, 201, await store.save(await readJson(req)));

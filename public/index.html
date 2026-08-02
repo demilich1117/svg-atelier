@@ -20,6 +20,7 @@
         <input id="asset-name" value="草莓云朵" aria-label="素材名称" maxlength="80">
       </div>
       <div class="top-actions">
+        <button class="button scene-entry" id="scene-button"><span aria-hidden="true">▣</span> 场景试摆</button>
         <button class="button ghost" id="import-button">导入</button>
         <button class="button ghost" id="export-button">导出</button>
         <button class="button primary" id="save-button">保存素材</button>
@@ -112,7 +113,94 @@
     </form>
   </dialog>
 
+  <dialog id="scene-dialog" class="scene-dialog">
+    <div class="scene-shell">
+      <header class="scene-header">
+        <div class="scene-title"><span class="kicker">FITTING ROOM</span><h2>场景试摆</h2><small>在真实页面上试穿贴纸，不修改源项目</small></div>
+        <div class="scene-header-actions">
+          <button class="button ghost" id="scene-export">导出方案</button>
+          <button class="icon-button" id="scene-close" aria-label="关闭场景试摆">×</button>
+        </div>
+      </header>
+
+      <aside class="scene-shelf">
+        <section>
+          <span class="scene-step">01 · TARGET</span>
+          <h3>装入页面</h3>
+          <label class="scene-field">localhost 地址
+            <div class="scene-url-row"><input id="scene-url" value="http://localhost:5173"><button id="scene-load-url" aria-label="加载 localhost 页面">载入</button></div>
+          </label>
+          <div class="scene-source-actions">
+            <button class="button ghost" id="scene-load-html">选择本地 HTML</button>
+            <button class="text-button" id="scene-load-demo">恢复示例状态栏</button>
+          </div>
+          <p class="scene-help" id="scene-source-status">当前使用内置状态栏示例。本地 HTML 以无脚本沙箱打开。</p>
+        </section>
+        <section>
+          <span class="scene-step">02 · STICKERS</span>
+          <h3>贴纸托盘</h3>
+          <button class="scene-current-asset" id="scene-add-current">
+            <span class="scene-current-thumb" id="scene-current-thumb"></span>
+            <span><b id="scene-current-name">当前 SVG</b><small>＋ 放到页面中央</small></span>
+          </button>
+          <div class="scene-layer-list" id="scene-layer-list"></div>
+        </section>
+      </aside>
+
+      <main class="scene-workbench">
+        <div class="scene-rulerbar">
+          <div class="segmented scene-breakpoints" aria-label="试摆页面宽度">
+            <button class="active" data-scene-width="1200">桌面 <b>1200</b></button>
+            <button data-scene-width="390">手机 <b>390</b></button>
+            <button data-scene-width="320">窄屏 <b>320</b></button>
+          </div>
+          <div class="scene-canvas-meta"><span class="status-dot"></span><span id="scene-viewport-label">1200 × 720</span></div>
+        </div>
+        <div class="scene-viewport-host" id="scene-viewport-host">
+          <div class="scene-viewport-frame" id="scene-viewport-frame">
+            <div class="scene-surface" id="scene-surface">
+              <iframe id="scene-page" title="试摆目标页面" sandbox="allow-forms"></iframe>
+              <div class="scene-overlay" id="scene-overlay" aria-label="SVG 试摆图层"></div>
+            </div>
+          </div>
+        </div>
+        <footer class="scene-workbench-footer"><span>拖动贴纸改变位置 · 拖右下角调整大小 · 方向键微调</span><span id="scene-scale-label">画布 100%</span></footer>
+      </main>
+
+      <aside class="scene-properties">
+        <section>
+          <span class="scene-step">03 · POSITION</span>
+          <div class="scene-property-title"><h3 id="scene-selection-name">尚未选择贴纸</h3><button class="text-button danger" id="scene-delete" disabled>移除</button></div>
+          <fieldset id="scene-controls" disabled>
+            <div class="scene-number-grid">
+              <label>X <input id="scene-x" type="number" step="1"></label>
+              <label>Y <input id="scene-y" type="number" step="1"></label>
+              <label>宽度 <input id="scene-width" type="number" min="24" step="1"></label>
+              <label>层级 <input id="scene-z" type="number" min="0" max="999" step="1"></label>
+            </div>
+            <label class="scene-range">旋转 <input id="scene-rotation" type="range" min="-180" max="180" step="1"><output id="scene-rotation-output">0°</output></label>
+            <label class="scene-range">透明度 <input id="scene-opacity" type="range" min="0.1" max="1" step="0.05"><output id="scene-opacity-output">100%</output></label>
+          </fieldset>
+        </section>
+        <section class="scene-code-section">
+          <span class="scene-step">04 · HANDOFF</span>
+          <h3>生成接入代码</h3>
+          <div class="segmented scene-format" aria-label="接入代码格式">
+            <button class="active" data-scene-format="img">&lt;img&gt;</button>
+            <button data-scene-format="background">Background</button>
+            <button data-scene-format="inline">Inline</button>
+          </div>
+          <label class="scene-field">SVG 路径<input id="scene-asset-path" value="./assets/decoration.svg"></label>
+          <button class="button primary scene-generate" id="scene-generate">生成代码</button>
+          <textarea id="scene-code-output" readonly spellcheck="false" aria-label="生成的接入代码" placeholder="选择贴纸后生成 HTML 与响应式 CSS"></textarea>
+          <button class="button ghost scene-copy" id="scene-copy" disabled>复制代码</button>
+        </section>
+      </aside>
+    </div>
+  </dialog>
+
   <input id="file-input" type="file" accept=".svg,.json,application/json,image/svg+xml" hidden>
+  <input id="scene-html-input" type="file" accept=".html,text/html" hidden>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script type="module" src="/app.js"></script>
 </body>
