@@ -11,6 +11,9 @@ SVG Atelier（SVG 工坊）是一款 local-first 的 SVG 装饰创作工具。�
 - SVG / 工程 JSON 导入导出
 - OpenAI、OpenAI-compatible、Claude、Gemini、DeepSeek 配置与生成接口
 - CLI 校验和本地工作台
+- 场景试摆：把 SVG 临时摆进本地 HTML 或 localhost 开发页面
+- 1200 / 390 / 320 三档响应式预览与独立位置参数
+- 一键生成 `<img>`、CSS background 或 inline SVG 接入代码
 
 ## 安装与启动
 
@@ -35,6 +38,18 @@ npm start
 ```bash
 svg-atelier studio --data-dir D:\\SVG-Library
 ```
+
+## 场景试摆
+
+点击顶栏的“场景试摆”，再选择一种目标页面：
+
+1. 上传一份本地 `.html` 文件；或输入正在开发的 `localhost` / `127.0.0.1` 地址。
+2. 点击“放入当前 SVG”，在画框里直接拖动贴纸，拖右下角改变大小；也可以在右侧精确调整坐标、宽度、旋转、层级和透明度。
+3. 分别切换 1200、390、320，给每个宽度保存独立摆放位置。
+4. 在“接入代码”里选择 `<img>`、CSS background 或 inline SVG，填写素材路径后复制代码。
+5. 需要留档时，导出 `.svg-atelier-scene.json` 试摆方案。
+
+试摆不会修改目标 HTML，只在 SVG Atelier 的隔离画框中叠加预览。localhost 模式仅接受本机地址；目标页面若禁止 iframe 嵌入，浏览器可能无法展示它。
 
 ## 模型密钥
 
